@@ -14,6 +14,16 @@ build-linux:
 	@echo "Building for Linux x86_64..."
 	@GOOS=linux GOARCH=amd64 go build -o test cmd/api/main.go
 
+# Build release binaries for all platforms
+release:
+	@echo "Building release binaries..."
+	@mkdir -p dist
+	@GOOS=linux GOARCH=amd64 go build -o dist/quotadb-linux-amd64 cmd/api/main.go
+	@GOOS=linux GOARCH=arm64 go build -o dist/quotadb-linux-arm64 cmd/api/main.go
+	@GOOS=darwin GOARCH=amd64 go build -o dist/quotadb-darwin-amd64 cmd/api/main.go
+	@GOOS=darwin GOARCH=arm64 go build -o dist/quotadb-darwin-arm64 cmd/api/main.go
+	@echo "Release binaries created in dist/"
+
 # Deploy to remote servers
 deploy: build-linux
 	@echo "Deploying to servers..."
@@ -74,4 +84,4 @@ watch:
             fi; \
         fi
 
-.PHONY: all build build-linux deploy run test clean watch docker-run docker-down itest
+.PHONY: all build build-linux release deploy run test clean watch docker-run docker-down itest
