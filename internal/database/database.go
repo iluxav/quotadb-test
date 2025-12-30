@@ -16,19 +16,21 @@ import (
 
 type Service interface {
 	Health() map[string]string
-	QuotaIncr(ind int32, ctx context.Context, key string, limit int, windowSecs int) (int64, error)
-	IncrBy(ind int32, ctx context.Context, key string, increment int64) error
+	QuotaIncr(ctx context.Context, key string, limit int, windowSecs int) (int64, error)
+	QuotaGet(ctx context.Context, key string) ([]int64, error)
+	IncrBy(ctx context.Context, key string, increment int64) (int64, error)
+	Get(ctx context.Context, key string) (string, error)
 }
 
 type service struct {
-	dbs []*redis.Client
+	db *redis.Client
 }
 
 var (
-	address  = os.Getenv("BLUEPRINT_DB_ADDRESS")
-	port     = os.Getenv("BLUEPRINT_DB_PORT")
-	password = os.Getenv("BLUEPRINT_DB_PASSWORD")
-	database = os.Getenv("BLUEPRINT_DB_DATABASE")
+	address  = os.Getenv("DB_ADDRESS")
+	port     = os.Getenv("DB_PORT")
+	password = os.Getenv("DB_PASSWORD")
+	database = os.Getenv("DB_DATABASE")
 )
 
 func New() Service {
@@ -38,26 +40,14 @@ func New() Service {
 	}
 	fmt.Println("Connecting to Redis at", address, "on port", port, "using database", num)
 	fullAddress := fmt.Sprintf("%s:%s", address, port)
-	fullAddress2 := fmt.Sprintf("%s:%s", address, "6382")
-	fullAddress3 := fmt.Sprintf("%s:%s", address, "6384")
 
 	rdb := redis.NewClient(&redis.Options{
 		Addr:     fullAddress,
 		Password: password,
 		DB:       num,
 	})
-	rdb2 := redis.NewClient(&redis.Options{
-		Addr:     fullAddress2,
-		Password: password,
-		DB:       num,
-	})
-	rdb3 := redis.NewClient(&redis.Options{
-		Addr:     fullAddress3,
-		Password: password,
-		DB:       num,
-	})
 
-	s := &service{dbs: []*redis.Client{rdb, rdb2, rdb3}}
+	s := &service{db: rdb}
 
 	return s
 }
@@ -75,23 +65,29 @@ func (s *service) Health() map[string]string {
 	return stats
 }
 
-func (s *service) QuotaIncr(ind int32, ctx context.Context, key string, limit int, windowSecs int) (int64, error) {
-	res, err := s.dbs[ind].Do(ctx, "QUOTAINCR", key, limit, windowSecs).Result()
+func (s *service) QuotaIncr(ctx context.Context, key string, limit int, windowSecs int) (int64, error) {
+	res, err := s.db.Do(ctx, "QUOTAINCR", key, limit, windowSecs).Result()
 	if err != nil {
 		return 0, err
 	}
 	fmt.Printf("QUOTAINCR result for key %s: %v\n", key, res)
 	return res.(int64), nil
 }
+func (s *service) QuotaGet(ctx context.Context, key string) ([]int64, error) {
+	return s.db.Do(ctx, "QUOTAGET", key).Int64Slice()
+}
 
-func (s *service) IncrBy(ind int32, ctx context.Context, key string, increment int64) error {
-	return s.dbs[ind].IncrBy(ctx, key, increment).Err()
+func (s *service) IncrBy(ctx context.Context, key string, increment int64) (int64, error) {
+	return s.db.IncrBy(ctx, key, increment).Result()
+}
+func (s *service) Get(ctx context.Context, key string) (string, error) {
+	return s.db.Get(ctx, key).Result()
 }
 
 // checkRedisHealth checks the health of the Redis server and adds the relevant statistics to the stats map.
 func (s *service) checkRedisHealth(ctx context.Context, stats map[string]string) map[string]string {
 	// Ping the Redis server to check its availability.
-	pong, err := s.dbs[0].Ping(ctx).Result()
+	pong, err := s.db.Ping(ctx).Result()
 	// Note: By extracting and simplifying like this, `log.Fatalf("db down: %v", err)`
 	// can be changed into a standard error instead of a fatal error.
 	if err != nil {
@@ -104,7 +100,7 @@ func (s *service) checkRedisHealth(ctx context.Context, stats map[string]string)
 	stats["redis_ping_response"] = pong
 
 	// Retrieve Redis server information.
-	info, err := s.dbs[0].Info(ctx).Result()
+	info, err := s.db.Info(ctx).Result()
 	if err != nil {
 		stats["redis_message"] = fmt.Sprintf("Failed to retrieve Redis info: %v", err)
 		return stats
@@ -114,7 +110,7 @@ func (s *service) checkRedisHealth(ctx context.Context, stats map[string]string)
 	redisInfo := parseRedisInfo(info)
 
 	// Get the pool stats of the Redis client.
-	poolStats := s.dbs[0].PoolStats()
+	poolStats := s.db.PoolStats()
 
 	// Prepare the stats map with Redis server information and pool statistics.
 	// Note: The "stats" map in the code uses string keys and values,
@@ -144,7 +140,7 @@ func (s *service) checkRedisHealth(ctx context.Context, stats map[string]string)
 	stats["redis_active_connections"] = strconv.FormatUint(activeConns, 10)
 
 	// Calculate the pool size percentage.
-	poolSize := s.dbs[0].Options().PoolSize
+	poolSize := s.db.Options().PoolSize
 	connectedClients, _ := strconv.Atoi(redisInfo["connected_clients"])
 	poolSizePercentage := float64(connectedClients) / float64(poolSize) * 100
 	stats["redis_pool_size_percentage"] = fmt.Sprintf("%.2f%%", poolSizePercentage)
@@ -155,8 +151,8 @@ func (s *service) checkRedisHealth(ctx context.Context, stats map[string]string)
 
 // evaluateRedisStats evaluates the Redis server statistics and updates the stats map with relevant messages.
 func (s *service) evaluateRedisStats(redisInfo, stats map[string]string) map[string]string {
-	poolSize := s.dbs[0].Options().PoolSize
-	poolStats := s.dbs[0].PoolStats()
+	poolSize := s.db.Options().PoolSize
+	poolStats := s.db.PoolStats()
 	connectedClients, _ := strconv.Atoi(redisInfo["connected_clients"])
 	highConnectionThreshold := int(float64(poolSize) * 0.8)
 

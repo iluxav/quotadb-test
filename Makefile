@@ -9,6 +9,19 @@ build:
 	
 	@go build -o main cmd/api/main.go
 
+# Build for Linux x86_64
+build-linux:
+	@echo "Building for Linux x86_64..."
+	@GOOS=linux GOARCH=amd64 go build -o test cmd/api/main.go
+
+# Deploy to remote servers
+deploy: build-linux
+	@echo "Deploying to servers..."
+	@scp test root@64.23.155.53:~
+	@scp test root@104.248.21.132:~
+	@scp test root@64.227.114.109:~
+	@echo "Deploy complete."
+
 # Run the application
 run:
 	@go run cmd/api/main.go
@@ -61,4 +74,4 @@ watch:
             fi; \
         fi
 
-.PHONY: all build run test clean watch docker-run docker-down itest
+.PHONY: all build build-linux deploy run test clean watch docker-run docker-down itest

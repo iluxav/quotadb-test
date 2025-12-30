@@ -1,12 +1,12 @@
 let lastQuotaExceeded = null;
 
-setInterval(async function () {
-  const t = await fetch("http://localhost:8080/api/test15").then((res) =>
+for (let i = 0; i < 100; i++) {
+  const t = await fetch("http://localhost:8080/api/test101").then((res) =>
     res.json()
   );
   if (t.quota_get_result !== "-1") {
     lastQuotaExceeded = null;
-    console.log(t);
+    console.log(t.quota_get_result);
   } else {
     if (!lastQuotaExceeded) {
       lastQuotaExceeded = new Date();
@@ -17,4 +17,4 @@ setInterval(async function () {
       );
     }
   }
-}, 700);
+}
